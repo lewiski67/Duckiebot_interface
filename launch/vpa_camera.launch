@@ -22,7 +22,7 @@
     <arg name="width" default="320"/>
     <arg name="fps" default="10"/>
     <arg name="camera_info_url" default="file://$(find vpa_robot_interface)/config/camera_default.yaml"/>
-    <arg name="robot_name" default="fiona"/>
+    <arg name="robot_name" default="$(env robot_name)"/>
     
     <node name="robot_cam" pkg="usb_cam" type="usb_cam_node" output="screen">
         <param name="video_device" value="/dev/video0" />
