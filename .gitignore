@@ -1,3 +1,5 @@
 /.vscode/
 kinematics.py
 /scripts/logs/
+__pycache__/
+*.pyc
