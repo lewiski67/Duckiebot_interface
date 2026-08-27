@@ -1,7 +1,6 @@
 <launch>
     <!-- Define arguments with default values -->
     <arg name="debug_mode" default="false" />
-    <arg name="direct_throttle" default="false" />
 
     <!-- Launch the actuator node -->
     <node name="actuator" 
@@ -13,7 +12,6 @@
         <!-- Parameters -->
         <param name="wheel_diameter" value="0.065"/> <!-- Example: 45mm diameter -->
         <param name="debug_mode" value="$(arg debug_mode)" /> <!-- Debug mode -->
-        <param name="direct_throttle" value="$(arg direct_throttle)" /> <!-- Direct throttle -->
     </node>
     <!-- Include the IMU launch file -->
     <!-- <include file="$(find vpa_robot_interface)/launch/vpa_imu.launch" /> -->

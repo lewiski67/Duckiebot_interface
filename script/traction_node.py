@@ -2,11 +2,13 @@
 
 import os
 import socket
+from math import pi
 import rospy
 
 from geometry_msgs.msg import Twist  # Importing Twist message type for cmd_vel
 from std_msgs.msg import Float32MultiArray, Bool  # For publishing setpoints and real wheel speeds
 from sensor_msgs.msg import Imu  # For subscribing to the IMU data
+from vpa_robot_interface.msg import WheelsEncoder
 from hardware.chassis import CHASSIS
 from hardware.usart import SerialComm
 from protocol.usart_to_hat import MCUcommProtocol
@@ -49,6 +51,7 @@ class VPAHAT:
         # Publishers
         self.pub_real_wheel_speeds = rospy.Publisher('real_wheel_speeds', Float32MultiArray, queue_size=10)
         self.pub_encoders = rospy.Publisher('encoder_count',Float32MultiArray,queue_size=1)
+        self.pub_wheel_omega = rospy.Publisher('wheel_omega', WheelsEncoder, queue_size=1)
         if self.debug_mode:
             self.pub_setpoints_debug = rospy.Publisher('setpoints_debug', Float32MultiArray, queue_size=10)
 
@@ -77,6 +80,13 @@ class VPAHAT:
         self.yaw_rate = self.filter.update(self.yaw_rate_imu, self.yaw_rate_model)
         message.data = [left_spd_linear, right_spd_linear,self.yaw_rate]
         self.pub_real_wheel_speeds.publish(message)
+        wheel_omega = WheelsEncoder()
+        wheel_omega.header.stamp = rospy.Time.now()
+        wheel_omega.omega_left = self.usart_com.left_speed * 2.0 * pi
+        wheel_omega.omega_right = self.usart_com.right_speed * 2.0 * pi
+        wheel_omega.left_ticks = int(self.usart_com.left_enc_count)
+        wheel_omega.right_ticks = int(self.usart_com.right_enc_count)
+        self.pub_wheel_omega.publish(wheel_omega)
         if self.debug_mode:
             rospy.loginfo("Published message: %s",message)
         self.publish_encoders_count()
