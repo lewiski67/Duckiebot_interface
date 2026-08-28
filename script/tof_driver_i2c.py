@@ -36,8 +36,8 @@ class ToFVL53L1XPlus:
             range_msg.min_range = 0.04
             range_msg.max_range = 4.0
             range_msg.range = distance / 1000.0  # Convert mm to meters
-            self.range_pub.publish(range_msg)
             self.range_status_pub.publish(status)
+            self.range_pub.publish(range_msg)
         except Exception as e:
             rospy.logerr(f"Error reading distance: {e}")
 
