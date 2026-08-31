@@ -9,14 +9,10 @@
 </launch> -->
 <launch>
     <arg name="interface" default="i2c"/>
-    <arg name="ns" default="robot"/>
-
-    <group if="$(eval interface == 'i2c')">
-        <node name="tof_sensor" pkg="vpa_robot_interface" type="tof_driver_i2c.py" 
-              output="screen" required="true" ns="$(arg ns)"/>
+    <group if="$(eval interface== 'i2c')">
+        <node name="tof_sensor" pkg="vpa_robot_interface" type="tof_driver_i2c.py" output="screen" required="true"/>
     </group>
-    <group if="$(eval interface == 'usb')">
-        <node name="tof_sensor_usart" pkg="vpa_robot_interface" type="tof_driver_usart.py" 
-              output="screen" required="true" ns="$(arg ns)"/>
-    </group>
+    <group if="$(eval interface== 'usb')">
+        <node name="tof_sensor_usart" pkg="vpa_robot_interface" type="tof_driver_usart.py" output="screen" required="true"/>
+    </group>   
 </launch>
