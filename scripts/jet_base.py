@@ -1,96 +1,114 @@
 #!/usr/bin/python
+"""ROS Melodic actuator driver for Jetson1's Waveshare JetRacer Pro."""
+
+import math
+import socket
+import threading
 
 import rospy
-import socket
+from std_msgs.msg import Bool
+from vpa_robot_interface.msg import JetServo
 
 from adafruits_driver.adafruit_servoe_kit import PWM
 
-from vpa_robot_interface.msg import JetServo
-from std_msgs.msg import Bool
-''' 
-    Reference comments from donkeycar lib
 
-'''
-
-STEERING_LEFT_PWM       = 450
-STEERING_RIGHT_PWM      = 350
-
-THROTTLE_FORWARD_PWM    = 500
-THROTTLE_STOPPED_PWM    = 370
-THROTTLE_REVERSE_PWM    = 220
-
+STEERING_LEFT_PWM = 450
+STEERING_RIGHT_PWM = 350
+STEERING_CENTER_PWM = 400
+THROTTLE_FORWARD_PWM = 514
+THROTTLE_STOPPED_PWM = 367
+THROTTLE_REVERSE_PWM = 220
 THROTTLE_CHN = 1
-STEERING_CNN = 0
+STEERING_CHN = 0
+MAX_FORWARD_THROTTLE = 0.30
+MAX_REVERSE_THROTTLE = 0.50
 
 
-class JetRacerActuator:
+def _clamp(value, minimum, maximum):
+    return max(minimum, min(maximum, value))
+
+
+def throttle_to_pwm(throttle):
+    """Map a bounded throttle to the tested 60 Hz ESC pulse range."""
+    throttle = _clamp(throttle, -MAX_REVERSE_THROTTLE, MAX_FORWARD_THROTTLE)
+    if throttle >= 0:
+        return int(round(THROTTLE_STOPPED_PWM +
+                         (THROTTLE_FORWARD_PWM - THROTTLE_STOPPED_PWM) * throttle))
+    return int(round(THROTTLE_STOPPED_PWM +
+                     (THROTTLE_STOPPED_PWM - THROTTLE_REVERSE_PWM) * throttle))
+
+
+def steering_to_pwm(steering):
+    steering = _clamp(steering, -1.0, 1.0)
+    return int(round(STEERING_CENTER_PWM +
+                     (STEERING_RIGHT_PWM - STEERING_LEFT_PWM) * steering / 2.0))
+
+
+class JetRacerActuator(object):
 
     def __init__(self):
         self.robot_name = socket.gethostname()
-        self.pwm = PWM()             # call this modified version of PWM
-
-        self.pwm.setPWMFreq(60)      # set operating PWM frequency
+        self.lock = threading.RLock()
+        self.local_brake = True
+        self.global_brake = True
+        self.pwm = PWM()
+        self.pwm.setPWMFreq(60)
+        self.set_idle()  # Neutral before any subscriber can accept commands.
         rospy.on_shutdown(self.shut_hook)
-        
-        self.local_brake    = True
-        self.global_brake   = True
-        
-        self.sub_cmd = rospy.Subscriber("actuator_cmd",JetServo,self.actuator_cb)
-        self.sub_local_brk  = rospy.Subscriber("local_brake",Bool,self.local_brk_cb)
-        self.sub_global_brk = rospy.Subscriber("/global_brake",Bool,self.global_brk_cb)
-        rospy.loginfo('%s: traction node ready',self.robot_name)
 
-        self.set_idle()
+        self.sub_cmd = rospy.Subscriber('actuator_cmd', JetServo,
+                                        self.actuator_cb, queue_size=1)
+        self.sub_local_brk = rospy.Subscriber('local_brake', Bool,
+                                              self.local_brk_cb, queue_size=1)
+        self.sub_global_brk = rospy.Subscriber('/global_brake', Bool,
+                                               self.global_brk_cb, queue_size=1)
+        rospy.loginfo('%s: traction node ready, brakes engaged', self.robot_name)
 
-        rospy.loginfo('%s: steering set forward and throttle set idle',self.robot_name)
-
-    def local_brk_cb(self,msg):
-        
-        if not self.local_brake == msg.data:
-            self.local_brake = msg.data
-            rospy.loginfo('%s: local brake status %s',self.robot_name,self.local_brake)
-        
-    def global_brk_cb(self,msg):
-        
-        if not self.global_brake == msg.data:
-            self.global_brake = msg.data
-            rospy.loginfo('%s: global brake status %s',self.robot_name,self.global_brake)
-        
     def set_idle(self):
-        self.pwm.setPWM(STEERING_CNN,0,int((STEERING_LEFT_PWM+STEERING_RIGHT_PWM)/2))
-        self.pwm.setPWM(THROTTLE_CHN,0,THROTTLE_STOPPED_PWM)
+        with self.lock:
+            self.pwm.setPWM(THROTTLE_CHN, 0, THROTTLE_STOPPED_PWM)
+            self.pwm.setPWM(STEERING_CHN, 0, STEERING_CENTER_PWM)
 
-    def actuator_cb(self,msg):
+    def local_brk_cb(self, msg):
+        with self.lock:
+            changed = self.local_brake != msg.data
+            self.local_brake = msg.data
+            if self.local_brake:
+                self.set_idle()
+            if changed:
+                rospy.loginfo('%s: local brake status %s', self.robot_name,
+                              self.local_brake)
 
-        throttle_ratio = msg.throttle
-        steer_ratio    = msg.steering_servo
+    def global_brk_cb(self, msg):
+        with self.lock:
+            changed = self.global_brake != msg.data
+            self.global_brake = msg.data
+            if self.global_brake:
+                self.set_idle()
+            if changed:
+                rospy.loginfo('%s: global brake status %s', self.robot_name,
+                              self.global_brake)
 
-        if self.local_brake or self.global_brake:
-            self.set_idle()
-            return None
-       
-        steer_pwm      = int((STEERING_LEFT_PWM+STEERING_RIGHT_PWM)/2)
+    def actuator_cb(self, msg):
+        with self.lock:
+            if self.local_brake or self.global_brake:
+                self.set_idle()
+                return
+            if any(math.isnan(value) or math.isinf(value)
+                   for value in (msg.throttle, msg.steering_servo)):
+                self.set_idle()
+                rospy.logwarn('%s: invalid actuator command; setting idle',
+                              self.robot_name)
+                return
+            self.pwm.setPWM(THROTTLE_CHN, 0, throttle_to_pwm(msg.throttle))
+            self.pwm.setPWM(STEERING_CHN, 0, steering_to_pwm(msg.steering_servo))
 
-        if throttle_ratio == 0:
-            throttle_pwm   = THROTTLE_STOPPED_PWM
-        elif throttle_ratio > 0:
-            throttle_pwm = int((THROTTLE_FORWARD_PWM - THROTTLE_STOPPED_PWM) * throttle_ratio) + THROTTLE_STOPPED_PWM
-        else:
-            throttle_pwm = int((THROTTLE_STOPPED_PWM - THROTTLE_REVERSE_PWM) * throttle_ratio) + THROTTLE_REVERSE_PWM
-
-        self.pwm.setPWM(THROTTLE_CHN,0,throttle_pwm)
-
-        steer_gain = (STEERING_RIGHT_PWM - STEERING_LEFT_PWM)/2
-        steer_pwm  = int(steer_pwm + (steer_gain * steer_ratio))
-
-        self.pwm.setPWM(STEERING_CNN,0,steer_pwm)
-    
     def shut_hook(self):
-
         self.set_idle()
-        rospy.loginfo('%s: shutdown, reset actuators',self.robot_name)
+        rospy.loginfo('%s: shutdown, reset actuators', self.robot_name)
 
-if __name__ == "__main__":
-    rospy.init_node('Actutaor')
-    T = JetRacerActuator()
+
+if __name__ == '__main__':
+    rospy.init_node('jetracer_traction')
+    JetRacerActuator()
     rospy.spin()

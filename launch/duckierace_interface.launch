@@ -1,0 +1,31 @@
+<launch>
+  <arg name="robot_name" default="$(optenv robot_name jetson1)" />
+  <arg name="use_camera" default="true" />
+  <arg name="camera_width" default="320" />
+  <arg name="camera_height" default="240" />
+  <arg name="camera_fps" default="10" />
+  <arg name="camera_flip_method" default="0" />
+  <arg name="linear_scale" default="1.0" />
+  <arg name="steering_gain" default="-1.0" />
+
+  <group ns="$(arg robot_name)">
+    <include file="$(find vpa_robot_interface)/launch/vpa_traction_start.launch" />
+
+    <node pkg="vpa_robot_interface" type="cmd_vel_to_jetservo.py"
+          name="cmd_vel_to_jetservo" output="screen" required="true">
+      <param name="linear_scale" value="$(arg linear_scale)" />
+      <param name="steering_gain" value="$(arg steering_gain)" />
+      <param name="max_forward" value="0.30" />
+      <param name="max_reverse" value="0.50" />
+    </node>
+
+    <include file="$(find vpa_robot_interface)/launch/vpa_camera.launch"
+             if="$(arg use_camera)">
+      <arg name="cam_name" value="robot_cam" />
+      <arg name="width" value="$(arg camera_width)" />
+      <arg name="height" value="$(arg camera_height)" />
+      <arg name="fps" value="$(arg camera_fps)" />
+      <arg name="flip_method" value="$(arg camera_flip_method)" />
+    </include>
+  </group>
+</launch>
